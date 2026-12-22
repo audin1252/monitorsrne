@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZTE BMS &amp; SRNE Monitor — Dashboard Online</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔋</text></svg>">
+<!-- MQTT.js (browser client). Jika ingin dijalankan offline/tanpa CDN, unduh file ini ke folder yang sama dan ganti src menjadi ./mqtt.min.js -->
+<script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.1/dist/mqtt.min.js"></script>
+<style>
+:root{
+  --bg:#0b0f14; --bg2:#0e141c; --panel:#131a23; --card:#16202b; --line:#243140;
+  --txt:#e8eef5; --dim:#8fa1b3; --accent:#38bdf8; --ok:#22c55e; --warn:#f59e0b; --bad:#ef4444;
+  --violet:#a78bfa; --shadow:0 6px 18px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{background:radial-gradient(1200px 500px at 80% -10%,#16233a 0,var(--bg) 55%);color:var(--txt);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Roboto,Arial,sans-serif;padding-bottom:40px;min-height:100vh}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.top{position:sticky;top:0;z-index:20;background:linear-gradient(135deg,#7f1d24,#9f2330 55%,#7f1d24);
+  color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;box-shadow:var(--shadow)}
+.top .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:15px;letter-spacing:.3px}
+.top .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--bad);box-shadow:0 0 8px var(--bad)}
+.top .brand .dot.ok{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.top .right{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{font-size:11px;font-weight:600;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22)}
+.pill.ok{background:rgba(34,197,94,.25)} .pill.bad{background:rgba(239,68,68,.28)} .pill.warn{background:rgba(245,158,11,.25)}
+.iconbtn{background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:8px;width:34px;height:34px;
+  display:grid;place-items:center;cursor:pointer;font-size:15px}
+.iconbtn:hover{background:rgba(255,255,255,.12)}
+.wrap{max-width:1080px;margin:0 auto;padding:14px}
+.banner{display:none;margin:10px 0;padding:11px 14px;border-radius:10px;font-size:13px;font-weight:600;border:1px solid}
+.banner.alarm{display:block;background:rgba(239,68,68,.14);border-color:var(--bad);color:#fecaca}
+.banner.off{display:block;background:rgba(245,158,11,.13);border-color:var(--warn);color:#fde68a}
+.sec-hdr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:16px 0 10px}
+.sec-hdr h2{font-size:12px;letter-spacing:.8px;color:var(--dim);text-transform:uppercase}
+.sec-hdr .spacer{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+button{background:var(--panel);color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:12px;cursor:pointer;min-height:36px}
+button:hover{border-color:var(--accent)}
+button.active{background:#1d3550;border-color:var(--accent);color:#fff;font-weight:700}
+button:disabled{opacity:.5;cursor:not-allowed}
+.eflow{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:14px}
+@media(max-width:720px){.eflow{grid-template-columns:1fr}}
+.ecard{background:linear-gradient(180deg,#17212c,#111821);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.ecard .ek{font-size:12px;color:var(--dim);font-weight:700;letter-spacing:.8px}
+.ecard .ev{font-size:36px;font-weight:800;margin:10px 0 6px;line-height:1}
+.ecard .es{font-size:13px;color:var(--dim)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:8px}
+@media(max-width:720px){.grid{grid-template-columns:repeat(2,1fr)}}
+.sc{background:linear-gradient(180deg,#18222d,#121922);border:1px solid var(--line);border-radius:12px;padding:12px;position:relative;overflow:hidden}
+.sc .lbl{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;display:flex;align-items:center;gap:6px}
+.sc .val{font-size:21px;font-weight:800;margin-top:6px}
+.sc .unit{font-size:11px;color:var(--dim);font-weight:600}
+.sc .ico{position:absolute;right:10px;top:10px;font-size:18px;opacity:.8}
+.sc.good .val{color:#86efac} .sc.bad .val{color:#fca5a5} .sc.warn .val{color:#fcd34d}
+.ringwrap{display:flex;align-items:center;gap:12px}
+.ring{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+.ring>div{width:48px;height:48px;border-radius:50%;background:var(--card);display:grid;place-items:center;font-weight:800;font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+@media(max-width:720px){.cards{grid-template-columns:1fr}}
+.bcard{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:13px;cursor:pointer;transition:border-color .15s,transform .15s}
+.bcard:hover{border-color:var(--accent);transform:translateY(-1px)}
+.btop{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:6px}
+.bname{font-weight:800} .bcyc{color:var(--dim);font-size:11px}
+.bsub{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--dim);margin-bottom:10px}
+.st{font-weight:700;font-size:11px;padding:3px 8px;border-radius:999px}
+.st.chg{background:rgba(34,197,94,.15);color:#86efac}
+.st.dsg{background:rgba(245,158,11,.15);color:#fcd34d}
+.st.stdby{background:rgba(56,189,248,.15);color:#bae6fd}
+.st.alm{background:rgba(239,68,68,.18);color:#fca5a5}
+.gauge-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.vbar{flex:1;height:38px;border-radius:9px;background:#0d141b;border:1px solid #2b3a4b;position:relative;overflow:hidden}
+.vbar-fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#15803d,#22c55e);opacity:.45}
+.vbar-txt{position:relative;font-size:16px;font-weight:800}
+.meta-row{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--dim);border-top:1px solid #202b38;padding-top:8px;flex-wrap:wrap}
+.cell-hdr{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);margin:8px 0 5px}
+.cell-bars{display:grid;grid-template-columns:repeat(15,1fr);gap:3px;align-items:end;height:34px;background:#0d131a;padding:5px;border-radius:8px;border:1px solid #1f2a37}
+.cbar{border-radius:2px;min-height:4px;background:var(--ok)}
+.cbar.mid{background:var(--warn)} .cbar.low{background:var(--bad)}
+.cell-lbls{display:grid;grid-template-columns:repeat(15,1fr);gap:2px;font-size:8px;color:var(--dim);text-align:center;margin-top:3px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+th,td{padding:10px 9px;border-bottom:1px solid #202b38;text-align:left}
+th{background:#111820;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+tbody tr{cursor:pointer} tbody tr:hover{background:#1b2735}
+.ok{color:#86efac;font-weight:700}.alm{color:#fca5a5;font-weight:800}
+#detailView{display:none}
+.cells-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
+@media(max-width:600px){.cells-grid{grid-template-columns:repeat(3,1fr)}}
+.cbox{background:#0f161e;border:1px solid var(--line);border-radius:9px;padding:9px;text-align:center}
+.cbox .k{font-size:10px;color:var(--dim)} .cbox .v{font-size:13px;font-weight:800;margin-top:2px}
+.cbox.low{border-color:var(--bad)} .cbox.low .v{color:#fca5a5}
+.delta-row{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--dim);margin-top:10px}
+.delta-track{flex:1;height:8px;border-radius:99px;background:#0d141b;overflow:hidden}
+.delta-fill{height:100%;background:var(--warn)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#243244;border:1px solid var(--line);
+  border-radius:10px;padding:11px 18px;font-size:13px;max-width:92%;display:none;z-index:40;box-shadow:var(--shadow)}
+#toast.ok{border-color:var(--ok)} #toast.bad{border-color:var(--bad)}
+.foot{font-size:11px;color:var(--dim);text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="brand"><span class="dot" id="connDot"></span><span>🔋 ZTE BMS &amp; SRNE Monitor</span></div>
+  <div class="right">
+    <span class="pill" id="pillWifi">WIFI –</span>
+    <span class="pill" id="pillMqtt">MQTT –</span>
+    <span class="pill" id="pillLsw">LSW5 –</span>
+    <button class="iconbtn" title="Sambung ulang MQTT" onclick="reconnectDash()">↻</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="banner alarm" id="alarmBanner">⚠ Terdapat alarm pada baterai — periksa detail unit!</div>
+  <div class="banner off" id="offBanner" style="display:none">Tidak ada pembaruan dari perangkat. Cek koneksi ESP / broker MQTT.</div>
+
+  <div class="sec-hdr"><h2>Aliran Energi</h2>
+    <span class="spacer" style="font-size:11px;color:var(--dim)" id="clockTxt">--</span></div>
+  <div class="eflow">
+    <div class="ecard"><div class="ek">🔋 BATERAI</div><div class="ev num" id="fBatSoc">--%</div><div class="es num" id="fBatSub">-- V | -- A</div></div>
+    <div class="ecard"><div class="ek">☀ PANEL SURYA (PV)</div><div class="ev num" id="fPvW">-- W</div><div class="es num" id="fPvSub">-- V | -- A</div></div>
+    <div class="ecard"><div class="ek">💡 BEBAN RUMAH</div><div class="ev num" id="fLoadW">-- W</div><div class="es num" id="fLoadSub">-- | -- V</div></div>
+    <div class="ecard"><div class="ek">🏠 PLN &amp; SUHU</div><div class="ev num" id="fGridV">-- V</div><div class="es num" id="fGridSub">-- Hz · -- °C</div></div>
+  </div>
+
+  <div class="sec-hdr"><h2>Ringkasan Baterai Total</h2></div>
+  <div class="grid">
+    <div class="sc" id="cardSoc"><div class="ico">🔋</div><div class="ringwrap"><div class="ring" id="socRing"><div id="socRingT">--%</div></div>
+      <div><div class="lbl">Rata-rata SOC</div><div class="val num" id="sSoc">--%</div></div></div></div>
+    <div class="sc"><div class="ico">♥</div><div class="lbl">Rata-rata SOH</div><div class="val num" id="sSoh">--<span class="unit"> %</span></div></div>
+    <div class="sc"><div class="ico">🌡</div><div class="lbl">Suhu Min / Maks</div><div class="val num" id="sTemp">--<span class="unit"> °C</span></div></div>
+    <div class="sc"><div class="ico">⚡</div><div class="lbl">Tegangan Pack</div><div class="val num" id="sVolt">--<span class="unit"> V</span></div></div>
+    <div class="sc"><div class="ico">〰</div><div class="lbl">Arus Netto</div><div class="val num" id="sCurr">--<span class="unit"> A</span></div></div>
+    <div class="sc"><div class="ico">🔌</div><div class="lbl">Daya Netto</div><div class="val num" id="sPower">--<span class="unit"> W</span></div></div>
+  </div>
+
+  <div class="sec-hdr"><h2 id="listTitle">Unit Baterai</h2>
+    <div class="spacer">
+      <button id="mTable" onclick="setMode('table')">Tabel</button>
+      <button id="mCard1" onclick="setMode('card1')">Ringkas</button>
+      <button id="mCard2" class="active" onclick="setMode('card2')">Detail Sel</button>
+    </div></div>
+  <div id="listArea"></div>
+  <div class="foot" id="footInfo">—</div>
+</div>
+
+<div id="detailView">
+  <div class="wrap">
+    <div class="sec-hdr"><button onclick="showMain()">← Kembali</button><h2 id="detTitle">Detail Unit</h2>
+      <span class="spacer" id="detMeta" style="font-size:12px;color:var(--dim)"></span></div>
+    <div class="bcard" style="cursor:default">
+      <div class="meta-row">
+        <span id="detVolt">Tegangan: -- V</span><span id="detCurr">Arus: -- A</span>
+        <span id="detSoh">SOH: -- %</span><span id="detCap">Kapasitas: -- Ah</span><span id="detCycles">Cycle: --</span>
+      </div>
+      <div class="delta-row"><span>Imbalance sel</span>
+        <div class="delta-track"><div class="delta-fill" id="detDeltaBar" style="width:0%"></div></div>
+        <b id="detDelta">-- mV</b></div>
+      <div class="cells-grid" id="detCells"></div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+<script>
+/* ==========================================================================
+   KONFIGURASI BROKER — ubah bagian ini sesuai broker Anda.
+   Halaman ini dijalankan dari GitHub Pages (HTTPS), jadi WAJIB wss:// (TLS),
+   bukan ws://. ESP mempublish lewat TCP biasa (port 1883 broker yang sama).
+   ========================================================================== */
+const CFG = {
+  // Contoh publik gratis (anonim, hanya data telemetri; JANGAN kirim password/rahasia):
+  url: 'wss://broker.emqx.io:8084/mqtt',
+  // Contoh broker privat gratis (HiveMQ Cloud / CloudMQTT) — aktifkan salah satu:
+  // url: 'wss://xxxxxxxx.s1.eu.hivemq.cloud:8884/mqtt',
+  username: '',      // isi bila broker butuh login
+  password: '',
+  topicPrefix: 'ztebridge01/dash',   // harus SAMA dengan DASH_TOPIC_PREFIX di sketch
+  // ?demo=1 menampilkan data contoh; file:// otomatis demo sampai Anda tambahkan ?live
+  demo: new URLSearchParams(location.search).has('demo')
+      || (location.protocol === 'file:' && !new URLSearchParams(location.search).has('live'))
+};
+
+let viewMode='card2', selectedId=null, lastData=null;
+let dashClient=null, connected=false, started=false, lastMsgMs=0;
+const $=id=>document.getElementById(id);
+const hexId=id=>'0x'+Number(id).toString(16).toUpperCase().padStart(2,'0');
+const fmt=(v,d=1)=> (v==null||isNaN(v))?'--':Number(v).toFixed(d);
+
+/* Data contoh saat mode demo */
+const SAMPLE={wifi_status:"CONNECTED",sta_ip:"192.168.1.42",
+  inverter_requests:1284,
+  merged:{volt_avg:52.18,curr_raw_sum:-18.42,cap_ah_sum:186.0,temp_c_avg:27.4,soc_avg:78,alarm_or:false},
+  lsw5:{enabled:true,ok:true,pv_v:321.4,pv_curr:6.2,pv_w:1993,grid_v:220.8,grid_hz:50.02,load_v:221.1,load_a:5.1,load_w:1128,load_pct:41,inv_temp:38.2},
+  batteries:[
+   {id:1,online:true,volt:52.21,term:52.20,curr:-9.18,cap_ah:93,temp_c:26.8,soc:78,soh:99,cycles:14,cmin:3312,cmax:3358,alarm:false,
+    cells:[3321,3335,3318,3342,3328,3358,3325,3312,3340,3331,3327,3345,3319,3333,3329]},
+   {id:2,online:true,volt:52.15,term:52.14,curr:-9.24,cap_ah:93,temp_c:28.1,soc:77,soh:98,cycles:16,cmin:3298,cmax:3361,alarm:false,
+    cells:[3305,3322,3361,3318,3330,3298,3344,3326,3315,3338,3320,3311,3352,3329,3334]}
+  ]};
+
+function toast(msg,ok){const t=$('toast');t.textContent=msg;t.className=ok?'ok':'bad';t.style.display='block';
+  clearTimeout(toast._h);toast._h=setTimeout(()=>t.style.display='none',3200);}
+function showMain(){selectedId=null;$('detailView').style.display='none';document.querySelector('.wrap').style.display='block';}
+function setMode(m){viewMode=m;['table','card1','card2'].forEach(k=>$('m'+k[0].toUpperCase()+k.slice(1)).classList.toggle('active',k===m));renderList();}
+function openDetail(id){selectedId=Number(id);document.querySelector('.wrap').style.display='none';$('detailView').style.display='block';renderDetail();}
+
+function getStatus(alarm,curr){if(alarm)return{cls:'alm',txt:'ALARM'};
+  if(Math.abs(curr)<=0.2)return{cls:'stdby',txt:'Standby'};
+  if(curr>0.2)return{cls:'chg',txt:'Charging ↑'};return{cls:'dsg',txt:'Discharging ↓'};}
+function socColor(p){return p>50?'#22c55e':p>20?'#f59e0b':'#ef4444';}
+
+function renderDetail(){
+  if(selectedId===null||!lastData)return;
+  const b=(lastData.batteries||[]).find(x=>Number(x.id)===selectedId);if(!b)return;
+  const cells=b.cells||[],valid=cells.filter(v=>v>0);
+  const cmin=valid.length?Math.min(...valid):0,cmax=valid.length?Math.max(...valid):0,d=Math.max(0,cmax-cmin);
+  $('detTitle').textContent=`UNIT ZTE ${hexId(b.id)} — 15 SEL`;
+  $('detMeta').textContent=`SOC ${b.soc}% · SOH ${b.soh||0}% · Suhu ${fmt(b.temp_c,1)}°C`;
+  $('detVolt').textContent=`Tegangan: ${fmt(b.volt,2)} V`;
+  $('detCurr').textContent=`Arus: ${fmt(b.curr,2)} A`;
+  $('detCap').textContent=`Kapasitas: ${fmt(b.cap_ah,0)} Ah`;
+  $('detSoh').textContent=`SOH: ${Number(b.soh||0).toFixed(0)} %`;
+  $('detCycles').textContent=`Cycle: ${b.cycles||0}`;
+  $('detDelta').textContent=`${d} mV (${cmin}–${cmax})`;
+  $('detDeltaBar').style.width=Math.min(100,d/200*100)+'%';
+  $('detDeltaBar').style.background=d>80?'var(--bad)':d>40?'var(--warn)':'var(--ok)';
+  $('detCells').innerHTML=Array.from({length:15},(_,i)=>{
+    const v=cells[i]||0,low=v>0&&v<3100;
+    return `<div class="cbox${low?' low':''}"><div class="k">C${i+1}</div><div class="v">${v?(v/1000).toFixed(3)+' V':'--'}</div></div>`;
+  }).join('');
+}
+
+function renderList(){
+  if(!lastData)return;
+  const bats=lastData.batteries||[];
+  $('listTitle').textContent=`Unit Baterai (${bats.length} online)`;
+  if(!bats.length){$('listArea').innerHTML='<div class="sc" style="text-align:center;padding:26px">Belum ada data baterai dari perangkat.</div>';return;}
+  if(viewMode==='table'){
+    $('listArea').innerHTML=`<table><thead><tr><th>ID</th><th>Status</th><th>Tegangan</th><th>Arus</th><th>Daya</th><th>Suhu</th><th>SOC</th><th>SOH</th><th>Δ Sel</th></tr></thead><tbody>`+
+    bats.map(b=>{const i=Number(b.curr||0),v=Number(b.volt||0),st=getStatus(Boolean(b.alarm),i);
+      const valid=(b.cells||[]).filter(v=>v>0),d=valid.length?Math.max(...valid)-Math.min(...valid):0;
+      return `<tr onclick="openDetail(${b.id})"><td><b>${hexId(b.id)}</b></td>
+      <td><span class="st ${st.cls}">${st.txt}</span></td><td class="num">${fmt(v,2)} V</td>
+      <td class="num">${fmt(i,2)} A</td><td class="num">${(v*i).toFixed(0)} W</td>
+      <td class="num">${fmt(b.temp_c,1)} °C</td><td class="num">${b.soc}%</td>
+      <td class="num">${Number(b.soh||0)}%</td><td class="num">${d} mV</td></tr>`;}).join('')+'</tbody></table>';
+    return;
+  }
+  $('listArea').innerHTML='<div class="cards">'+bats.map(b=>{
+    const v=Number(b.volt||0),i=Number(b.curr||0),w=(v*i);
+    const soc=Math.max(0,Math.min(100,Number(b.soc||0)));
+    const pctBar=Math.max(0,Math.min(100,((v-44)/14)*100));
+    const st=getStatus(Boolean(b.alarm),i),cells=b.cells||[],valid=cells.filter(x=>x>0);
+    const delta=valid.length?Math.max(...valid)-Math.min(...valid):0;
+    const bars=Array.from({length:15},(_,idx)=>{const cv=cells[idx]||0;
+      const h=cv?Math.max(18,Math.min(100,((cv-2800)/1000)*100)):10;
+      const cls=cv<3100?'low':cv<3300?'mid':'';
+      return `<div class="cbar ${cls}" style="height:${h}%"></div>`;}).join('');
+    const lbls=Array.from({length:15},(_,idx)=>`<div>C${idx+1}</div>`).join('');
+    return `<div class="bcard" onclick="openDetail(${b.id})">
+      <div class="btop"><span class="bname">ZTE BMS ${hexId(b.id)}</span><span class="bcyc">Cycles: ${b.cycles||0} · SOH ${b.soh||0}%</span></div>
+      <div class="bsub"><span class="st ${st.cls}">● ${st.txt}</span><span class="num">${fmt(i,2)} A · ${w.toFixed(0)} W</span></div>
+      <div class="gauge-row">
+        <div class="ring" style="background:conic-gradient(${socColor(soc)} ${soc*3.6}deg,#1f2b38 0)"><div>${soc}%</div></div>
+        <div class="vbar"><div class="vbar-fill" style="width:${pctBar}%"></div><div class="vbar-txt">${fmt(v,2)} V</div></div>
+      </div>
+      <div class="meta-row"><span>Kapasitas: ${fmt(b.cap_ah,0)} Ah</span><span>Suhu: ${fmt(b.temp_c,1)} °C</span>
+      <span>SOH: ${Number(b.soh||0)}%</span><span>Δ Sel: ${delta} mV${delta>80?' ⚠':''}</span></div>
+      ${viewMode==='card2'?`<div class="cell-hdr"><span>Tegangan 15 Sel</span><span>${delta>80?'Imbalance tinggi':'Seimbang'}</span></div><div class="cell-bars">${bars}</div><div class="cell-lbls">${lbls}</div>`:''}
+    </div>`;}).join('')+'</div>';
+}
+
+function renderAll(d){
+  lastData=d;
+  const bats=d.batteries||[],m=d.merged||{},l=d.lsw5||{};
+  $('connDot').classList.toggle('ok',connected);
+  $('pillWifi').textContent=(d.wifi_status==='CONNECTED'?'WIFI OK':'WIFI OFF')+(d.sta_ip?' · '+d.sta_ip:'');
+  $('pillWifi').className='pill '+(d.wifi_status==='CONNECTED'?'ok':'bad');
+  const lswTxt=!l.enabled?'LSW5 OFF':l.ok?'LSW5 OK':'LSW5 TIMEOUT';
+  $('pillLsw').textContent=lswTxt;$('pillLsw').className='pill '+(!l.enabled?'warn':l.ok?'ok':'bad');
+  $('alarmBanner').style.display=(m.alarm_or||bats.some(b=>b.alarm))?'block':'none';
+  $('clockTxt').textContent=new Date().toLocaleString('id-ID');
+
+  /* 4 kartu aliran energi */
+  const bv=Number(m.volt_avg||0), bi=Number(m.curr_raw_sum||0);
+  $('fBatSoc').textContent = fmt(m.soc_avg,0)+'%';
+  $('fBatSub').textContent  = `${fmt(bv,1)} V | ${fmt(bi,1)} A`;
+  $('fPvW').textContent     = l.ok ? fmt(l.pv_w,0)+' W' : '-- W';
+  $('fPvSub').textContent   = l.ok ? `${fmt(l.pv_v,1)} V | ${fmt(l.pv_curr,1)} A` : '-- V | -- A';
+  $('fLoadW').textContent   = l.ok ? fmt(l.load_w,0)+' W' : '-- W';
+  $('fLoadSub').textContent = l.ok ? `${fmt(l.load_pct,0)}% | ${fmt(l.load_v,1)} V` : '-- | -- V';
+  $('fGridV').textContent   = l.ok ? fmt(l.grid_v,1)+' V' : '-- V';
+  $('fGridSub').textContent = l.ok ? `${fmt(l.grid_hz,2)} Hz · ${fmt(l.inv_temp,1)} °C` : '-- Hz · -- °C';
+
+  /* ringkasan */
+  const soc=Number(m.soc_avg||0);
+  $('socRing').style.background=`conic-gradient(${socColor(soc)} ${soc*3.6}deg,#1f2b38 0)`;$('socRingT').textContent=soc.toFixed(0)+'%';
+  $('sSoc').textContent=soc.toFixed(1)+'%';
+  const sohVals=bats.map(b=>Number(b.soh||0)).filter(s=>s>0);
+  $('sSoh').textContent=sohVals.length?(sohVals.reduce((a,b)=>a+b,0)/sohVals.length).toFixed(1):'--';
+  const temps=bats.map(b=>Number(b.temp_c||0)).filter(t=>t!==0);
+  $('sTemp').textContent=temps.length?Math.min(...temps).toFixed(0)+' / '+Math.max(...temps).toFixed(0):'--';
+  $('sVolt').textContent=fmt(m.volt_avg,2);$('sCurr').textContent=fmt(m.curr_raw_sum,2);
+  $('sPower').textContent=(Number(m.volt_avg||0)*Number(m.curr_raw_sum||0)).toFixed(1);
+  $('cardSoc').className='sc '+(soc>20?'good':'bad');
+
+  renderList(); if(selectedId!==null)renderDetail();
+  const t=lastMsgMs?new Date(lastMsgMs).toLocaleTimeString('id-ID'):'mode demo';
+  $('footInfo').textContent=`${bats.length} unit online · pembaruan ${t}`;
+}
+
+/* ============================ LAPISAN MQTT ============================ */
+function setConn(ok){
+  connected=ok;
+  $('connDot').classList.toggle('ok',ok);
+  $('pillMqtt').textContent=ok?'MQTT OK':'MQTT OFFLINE';
+  $('pillMqtt').className='pill '+(ok?'ok':'bad');
+}
+function connectDash(){
+  if(CFG.demo)return;
+  if(typeof mqtt==='undefined'){toast('Library MQTT.js gagal dimuat (cek koneksi internet/CDN)',false);return;}
+  started=true; setConn(false);
+  try{
+    dashClient=mqtt.connect(CFG.url,{
+      clientId:'viewer-'+Math.random().toString(16).slice(2,10),
+      username:CFG.username||undefined,password:CFG.password||undefined,
+      keepalive:30,clean:true,connectTimeout:6000,reconnectPeriod:5000
+    });
+    dashClient.on('connect',()=>{setConn(true);
+      dashClient.subscribe(CFG.topicPrefix+'/#',{qos:0});
+      toast('Terhubung ke broker MQTT',true);});
+    dashClient.on('reconnect',()=>setConn(false));
+    dashClient.on('close',()=>setConn(false));
+    dashClient.on('error',e=>console.warn('MQTT error',e));
+    dashClient.on('message',(topic,payload)=>{
+      const txt=payload.toString();
+      if(topic===CFG.topicPrefix+'/online'){setConn(txt==='online');return;}
+      if(topic===CFG.topicPrefix+'/status'){
+        try{lastMsgMs=Date.now();renderAll(JSON.parse(txt));}catch(e){console.warn('JSON tidak valid',e);}
+      }
+    });
+  }catch(e){toast('Gagal membuka koneksi MQTT',false);}
+}
+function reconnectDash(){try{dashClient&&dashClient.end(true);}catch(e){}connectDash();}
+
+/* banner "stale" bila tidak ada pesan > 15 detik (mode live) */
+setInterval(()=>{
+  if(CFG.demo)return;
+  const stale=connected && lastMsgMs && (Date.now()-lastMsgMs>15000);
+  $('offBanner').style.display=stale?'block':'none';
+},5000);
+setInterval(()=>{if(lastData){$('clockTxt').textContent=new Date().toLocaleString('id-ID');}},1000);
+
+if(CFG.demo){
+  renderAll(SAMPLE);
+  $('pillMqtt').textContent='DEMO DATA';$('pillMqtt').className='pill warn';
+}else{
+  connectDash();
+}
+</script>
+</body>
+</html>
